@@ -1,0 +1,186 @@
+name: Release Management
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_type:
+        description: 'Version bump type'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - prerelease
+      prerelease_identifier:
+        description: 'Prerelease identifier (alpha, beta, rc)'
+        required: false
+        default: 'alpha'
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Setup Deno
+        uses: denoland/setup-deno@v1
+        with:
+          deno-version: v1.x
+      
+      - name: Get current version
+        id: current_version
+        run: |
+          CURRENT_VERSION=$(grep 'export const VERSION' version.ts | sed 's/.*"\(.*\)".*/\1/')
+          echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+          echo "Current version: $CURRENT_VERSION"
+      
+      - name: Calculate next version
+        id: next_version
+        run: |
+          CURRENT="${{ steps.current_version.outputs.current_version }}"
+          TYPE="${{ github.event.inputs.version_type }}"
+          
+          # Split version into parts
+          IFS='.' read -r major minor patch_pre <<< "$CURRENT"
+          
+          # Handle prerelease versions
+          if [[ $patch_pre == *-* ]]; then
+            IFS='-' read -r patch pre <<< "$patch_pre"
+            IFS='.' read -r pre_type pre_num <<< "$pre"
+          else
+            patch=$patch_pre
+            pre=""
+            pre_type=""
+            pre_num=0
+          fi
+          
+          # Calculate new version
+          case $TYPE in
+            major)
+              major=$((major + 1))
+              minor=0
+              patch=0
+              pre=""
+              ;;
+            minor)
+              minor=$((minor + 1))
+              patch=0
+              pre=""
+              ;;
+            patch)
+              if [[ -n $pre ]]; then
+                # Remove prerelease for patch
+                pre=""
+              else
+                patch=$((patch + 1))
+              fi
+              ;;
+            prerelease)
+              if [[ -n $pre ]] && [[ $pre_type == "${{ github.event.inputs.prerelease_identifier }}" ]]; then
+                # Increment prerelease number
+                pre_num=$((pre_num + 1))
+              else
+                # New prerelease
+                if [[ -z $pre ]]; then
+                  patch=$((patch + 1))
+                fi
+                pre_type="${{ github.event.inputs.prerelease_identifier }}"
+                pre_num=1
+              fi
+              pre="$pre_type.$pre_num"
+              ;;
+          esac
+          
+          # Build new version string
+          if [[ -n $pre ]]; then
+            NEW_VERSION="$major.$minor.$patch-$pre"
+          else
+            NEW_VERSION="$major.$minor.$patch"
+          fi
+          
+          echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "tag_name=v$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "New version: $NEW_VERSION"
+      
+      - name: Update version file
+        run: |
+          NEW_VERSION="${{ steps.next_version.outputs.new_version }}"
+          sed -i "s/export const VERSION = \".*\"/export const VERSION = \"$NEW_VERSION\"/" version.ts
+          echo "Updated version.ts to $NEW_VERSION"
+      
+      - name: Run tests
+        run: deno test --allow-all --no-check
+      
+      - name: Type check
+        run: deno check server.ts
+      
+      - name: Commit version bump
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add version.ts
+          git commit -m "bump: version ${{ steps.next_version.outputs.new_version }}"
+          git push
+      
+      - name: Create and push tag
+        run: |
+          git tag -a "${{ steps.next_version.outputs.tag_name }}" -m "Release ${{ steps.next_version.outputs.tag_name }}"
+          git push origin "${{ steps.next_version.outputs.tag_name }}"
+      
+      - name: Wait for Docker build
+        run: |
+          echo "Waiting for Docker build to complete..."
+          sleep 30
+          
+          # Wait for the workflow to complete
+          WORKFLOW_ID=""
+          ATTEMPTS=0
+          while [ $ATTEMPTS -lt 30 ]; do
+            WORKFLOW_ID=$(gh api repos/${{ github.repository }}/actions/runs \
+              --jq '.workflow_runs[] | select(.head_sha == "'$(git rev-parse HEAD)'" and .name == "Build and Push Docker Image") | .id' | head -1)
+            
+            if [ -n "$WORKFLOW_ID" ]; then
+              echo "Found workflow run: $WORKFLOW_ID"
+              break
+            fi
+            
+            echo "Workflow not found yet, waiting..."
+            sleep 10
+            ATTEMPTS=$((ATTEMPTS + 1))
+          done
+          
+          if [ -n "$WORKFLOW_ID" ]; then
+            # Wait for completion
+            gh run watch $WORKFLOW_ID
+          else
+            echo "Warning: Could not find Docker build workflow"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Verify release was created
+        run: |
+          echo "Release ${{ steps.next_version.outputs.tag_name }} should be created automatically by Docker workflow"
+          
+          # Check if release exists
+          sleep 10
+          if gh release view "${{ steps.next_version.outputs.tag_name }}" >/dev/null 2>&1; then
+            echo "✅ Release ${{ steps.next_version.outputs.tag_name }} created successfully"
+            gh release view "${{ steps.next_version.outputs.tag_name }}"
+          else
+            echo "⚠️ Release not found yet, it may still be creating"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

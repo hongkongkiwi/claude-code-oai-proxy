@@ -1,0 +1,23 @@
+{
+  "tasks": {
+    "dev": "deno run -A --unstable-kv --watch ./server.ts",
+    "start": "deno run -A --unstable-kv ./server.ts",
+    "test": "deno test --allow-all --no-check",
+    "cache": "deno cache ./server.ts",
+    "check": "deno check ./server.ts",
+    "version": "./scripts/version.sh current",
+    "version:bump": "./scripts/version.sh bump",
+    "version:set": "./scripts/version.sh set",
+    "version:tag": "./scripts/version.sh tag"
+  },
+  "imports": {
+    "hono": "https://deno.land/x/hono@v4.0.0/mod.ts",
+    "hono/": "https://deno.land/x/hono@v4.0.0/"
+  },
+  "lint": {
+    "exclude": ["build"]
+  },
+  "fmt": {
+    "exclude": ["build"]
+  }
+}

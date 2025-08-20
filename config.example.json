@@ -1,0 +1,48 @@
+{
+  "port": 8000,
+  "accounts": [
+    {
+      "name": "primary",
+      "access_token": "${CLAUDE_ACCESS_TOKEN_1}",
+      "refresh_token": "${CLAUDE_REFRESH_TOKEN_1}",
+      "priority": 1,
+      "enabled": true
+    },
+    {
+      "name": "secondary",
+      "access_token": "${CLAUDE_ACCESS_TOKEN_2}",
+      "refresh_token": "${CLAUDE_REFRESH_TOKEN_2}",
+      "priority": 2,
+      "enabled": true
+    },
+    {
+      "name": "tertiary",
+      "access_token": "${CLAUDE_ACCESS_TOKEN_3}",
+      "refresh_token": "${CLAUDE_REFRESH_TOKEN_3}",
+      "priority": 3,
+      "enabled": false
+    }
+  ],
+  "api_keys": [
+    "sk-ant-proxy-001",
+    "sk-ant-proxy-002",
+    "sk-ant-proxy-003"
+  ],
+  "anthropic": {
+    "base_url": "https://api.anthropic.com",
+    "oauth_endpoint": "https://api.claude.ai/oauth",
+    "timeout": 300000,
+    "retry_attempts": 3,
+    "retry_delay": 1000
+  },
+  "rate_limit": {
+    "track": true,
+    "fallover_on_429": true,
+    "cooldown_minutes": 5
+  },
+  "logging": {
+    "level": "info",
+    "log_requests": false,
+    "log_responses": false
+  }
+}

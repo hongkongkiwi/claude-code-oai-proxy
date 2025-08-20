@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  proxy:
+    image: ghcr.io/hongkongkiwi/claude-code-oai-proxy:latest
+    # For local development, uncomment the build line and comment the image line above
+    # build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - kv-data:/app/kv-data
+    environment:
+      # Claude OAuth Account 1 (Primary)
+      - CLAUDE_ACCESS_TOKEN_1=${CLAUDE_ACCESS_TOKEN_1}
+      - CLAUDE_REFRESH_TOKEN_1=${CLAUDE_REFRESH_TOKEN_1}
+      
+      # Claude OAuth Account 2 (Secondary - Optional)
+      - CLAUDE_ACCESS_TOKEN_2=${CLAUDE_ACCESS_TOKEN_2:-}
+      - CLAUDE_REFRESH_TOKEN_2=${CLAUDE_REFRESH_TOKEN_2:-}
+      
+      # Claude OAuth Account 3 (Tertiary - Optional)
+      - CLAUDE_ACCESS_TOKEN_3=${CLAUDE_ACCESS_TOKEN_3:-}
+      - CLAUDE_REFRESH_TOKEN_3=${CLAUDE_REFRESH_TOKEN_3:-}
+      
+      # Custom port (optional)
+      - PORT=${PORT:-8000}
+      
+      # API Keys for client authentication (optional, defaults to config.json)
+      - API_KEYS=${API_KEYS:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      - "com.docker.compose.project=claude-oauth-proxy"
+      - "com.docker.compose.service=proxy"
+
+volumes:
+  kv-data:
+    name: claude-oauth-proxy-kv-data
